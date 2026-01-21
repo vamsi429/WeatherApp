@@ -95,7 +95,7 @@ fun WeatherScreen(
     val isDarkTheme = isSystemInDarkTheme()
     var isRefreshing by remember { mutableStateOf(false) }
     val pullToRefreshState = rememberPullToRefreshState()
-    val state by state.collectAsStateWithLifecycle()
+    val weatherState by viewModel.state.collectAsStateWithLifecycle()
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -122,14 +122,14 @@ fun WeatherScreen(
     }
 
     // Handle refresh completion
-    LaunchedEffect(state.isLoading) {
-        if (!state.isLoading) {
+    LaunchedEffect(weatherState.isLoading) {
+        if (!weatherState.isLoading) {
             isRefreshing = false
         }
     }
 
     // Get gradient based on current weather
-    val backgroundGradient = state.weatherInfo?.let {
+    val backgroundGradient = weatherState.weatherInfo?.let {
         WeatherGradients.getGradientForWeather(it.weatherCode, isDarkTheme)
     } ?: WeatherGradients.getGradientForWeather(0, isDarkTheme)
 
@@ -243,7 +243,7 @@ fun WeatherScreen(
 
                 // Search Loading
                 AnimatedVisibility(
-                    visible = state.isSearchLoading,
+                    visible = weatherState.isSearchLoading,
                     enter = fadeIn(),
                     exit = fadeOut()
                 ) {
@@ -266,7 +266,7 @@ fun WeatherScreen(
 
                 // Search Results
                 AnimatedVisibility(
-                    visible = state.searchResults.isNotEmpty(),
+                    visible = weatherState.searchResults.isNotEmpty(),
                     enter = slideInVertically() + fadeIn(),
                     exit = slideOutVertically() + fadeOut()
                 ) {
@@ -289,7 +289,7 @@ fun WeatherScreen(
                                 shape = RoundedCornerShape(20.dp)
                             )
                     ) {
-                        itemsIndexed(state.searchResults) { index, location ->
+                        itemsIndexed(weatherState.searchResults) { index, location ->
                             SearchResultItem(
                                 locationName = location.name,
                                 country = location.country ?: "",
@@ -298,26 +298,26 @@ fun WeatherScreen(
                                     searchQuery = ""
                                     focusManager.clearFocus()
                                 },
-                                showDivider = index < state.searchResults.size - 1
+                                showDivider = index < weatherState.searchResults.size - 1
                             )
                         }
                     }
                 }
 
                 // Main Weather Content
-                if (state.searchResults.isEmpty() && !state.isSearchLoading) {
-                    if (state.isLoading && state.weatherInfo == null) {
+                if (weatherState.searchResults.isEmpty() && !weatherState.isSearchLoading) {
+                    if (weatherState.isLoading && weatherState.weatherInfo == null) {
                         // Shimmer Loading Effect
                         ShimmerLoadingContent()
                     } else {
-                        state.weatherInfo?.let { weatherInfo ->
+                        weatherState.weatherInfo?.let { weatherInfo ->
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(bottom = 24.dp)
                             ) {
                                 // Weather Card
                                 item {
-                                    WeatherCard(state = state)
+                                    WeatherCard(state = weatherState)
                                 }
 
                                 // Forecast Header
@@ -362,7 +362,7 @@ fun WeatherScreen(
             }
 
             // Error State
-            state.error?.let { error ->
+            weatherState.error?.let { error ->
                 val errorCardBg = if (isDarkTheme) Color.White.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.85f)
                 val errorTextColor = if (isDarkTheme) Color.White else Color(0xFF1E293B)
                 val errorTextSecondary = if (isDarkTheme) Color.White.copy(alpha = 0.8f) else Color(0xFF64748B)

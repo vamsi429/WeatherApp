@@ -54,6 +54,7 @@
 -keep class com.example.weatherapp.data.model.** { *; }
 -keep class com.example.weatherapp.domain.model.** { *; }
 -keep class com.example.weatherapp.domain.repository.LocationInfo { *; }
+-keep class com.example.weatherapp.data.local.WeatherEntity { *; }
 
 # OkHttp
 -dontwarn okhttp3.**

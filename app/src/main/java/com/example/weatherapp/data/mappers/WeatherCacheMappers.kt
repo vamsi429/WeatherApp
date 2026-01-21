@@ -22,7 +22,8 @@ fun WeatherInfo.toEntity(
         latitude = latitude,
         longitude = longitude,
         locationName = locationName,
-        currentTemp = currentTemp,
+        currentTemperature = currentTemperature,
+        weatherCondition = weatherCondition,
         weatherCode = weatherCode,
         humidity = humidity,
         windSpeed = windSpeed,
@@ -42,7 +43,8 @@ fun WeatherEntity.toWeatherInfo(): WeatherInfo {
     val dailyForecastList: List<DailyForecast> = gson.fromJson(dailyForecastJson, type)
 
     return WeatherInfo(
-        currentTemp = currentTemp,
+        currentTemperature = currentTemperature,
+        weatherCondition = weatherCondition,
         weatherCode = weatherCode,
         humidity = humidity,
         windSpeed = windSpeed,
