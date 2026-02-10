@@ -82,8 +82,7 @@ fun WeatherAppTheme(
 
 // Weather-based gradient provider
 object WeatherGradients {
-    @Composable
-    fun getGradientForWeather(weatherCode: Int, isDarkTheme: Boolean = isSystemInDarkTheme()): Brush {
+    fun getGradientForWeather(weatherCode: Int, isDarkTheme: Boolean): Brush {
         return when (weatherCode) {
             0 -> if (isDarkTheme) sunnyGradientDark else sunnyGradient
             in 1..3 -> if (isDarkTheme) cloudyGradientDark else cloudyGradient

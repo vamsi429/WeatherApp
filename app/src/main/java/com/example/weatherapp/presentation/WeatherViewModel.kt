@@ -34,6 +34,7 @@ class WeatherViewModel @Inject constructor(
     val state: StateFlow<WeatherState> = _state.asStateFlow()
 
     private val _searchQuery = MutableStateFlow("")
+    private val searchCache = mutableMapOf<String, List<LocationInfo>>()
 
     init {
         // Setup search debouncing
@@ -71,14 +72,28 @@ class WeatherViewModel @Inject constructor(
 
     private fun performSearch(query: String) {
         viewModelScope.launch {
+            val normalizedQuery = query.trim().lowercase()
+
+            // Return cached results if available
+            searchCache[normalizedQuery]?.let { cached ->
+                _state.update { it.copy(
+                    searchResults = cached,
+                    isSearchLoading = false,
+                    error = null
+                ) }
+                return@launch
+            }
+
             _state.update { it.copy(
                 isSearchLoading = true,
                 error = null
             ) }
             when (val result = searchLocationUseCase(query)) {
                 is Resource.Success -> {
+                    val results = result.data ?: emptyList()
+                    searchCache[normalizedQuery] = results
                     _state.update { it.copy(
-                        searchResults = result.data ?: emptyList(),
+                        searchResults = results,
                         isSearchLoading = false,
                         error = null
                     ) }

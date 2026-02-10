@@ -3,6 +3,7 @@ package com.example.weatherapp.presentation
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -14,6 +15,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,13 +31,13 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,9 +46,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,6 +65,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -79,8 +84,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.weatherapp.presentation.components.WeatherIcon
 import com.example.weatherapp.ui.theme.WeatherGradients
-import com.example.weatherapp.ui.theme.getTemperatureColor
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
@@ -97,6 +102,15 @@ fun WeatherScreen(
     val pullToRefreshState = rememberPullToRefreshState()
     val weatherState by viewModel.state.collectAsStateWithLifecycle()
 
+    // Derived states to reduce recompositions
+    val hasSearchResults by remember { derivedStateOf { weatherState.searchResults.isNotEmpty() } }
+    val showMainContent by remember { derivedStateOf {
+        weatherState.searchResults.isEmpty() && !weatherState.isSearchLoading
+    } }
+    val showShimmer by remember { derivedStateOf {
+        weatherState.isLoading && weatherState.weatherInfo == null
+    } }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) {
@@ -112,7 +126,6 @@ fun WeatherScreen(
         )
     }
 
-    // Trigger search in ViewModel (debouncing is handled there)
     LaunchedEffect(searchQuery) {
         if (searchQuery.isEmpty()) {
             viewModel.clearSearch()
@@ -121,17 +134,18 @@ fun WeatherScreen(
         }
     }
 
-    // Handle refresh completion
     LaunchedEffect(weatherState.isLoading) {
         if (!weatherState.isLoading) {
             isRefreshing = false
         }
     }
 
-    // Get gradient based on current weather
-    val backgroundGradient = weatherState.weatherInfo?.let {
-        WeatherGradients.getGradientForWeather(it.weatherCode, isDarkTheme)
-    } ?: WeatherGradients.getGradientForWeather(0, isDarkTheme)
+    val backgroundGradient = remember(weatherState.weatherInfo?.weatherCode, isDarkTheme) {
+        WeatherGradients.getGradientForWeather(
+            weatherState.weatherInfo?.weatherCode ?: 0,
+            isDarkTheme
+        )
+    }
 
     PullToRefreshBox(
         isRefreshing = isRefreshing,
@@ -266,7 +280,7 @@ fun WeatherScreen(
 
                 // Search Results
                 AnimatedVisibility(
-                    visible = weatherState.searchResults.isNotEmpty(),
+                    visible = hasSearchResults,
                     enter = slideInVertically() + fadeIn(),
                     exit = slideOutVertically() + fadeOut()
                 ) {
@@ -289,7 +303,10 @@ fun WeatherScreen(
                                 shape = RoundedCornerShape(20.dp)
                             )
                     ) {
-                        itemsIndexed(weatherState.searchResults) { index, location ->
+                        itemsIndexed(
+                            items = weatherState.searchResults,
+                            key = { _, location -> "${location.latitude}_${location.longitude}_${location.name}" }
+                        ) { index, location ->
                             SearchResultItem(
                                 locationName = location.name,
                                 country = location.country ?: "",
@@ -304,56 +321,78 @@ fun WeatherScreen(
                     }
                 }
 
-                // Main Weather Content
-                if (weatherState.searchResults.isEmpty() && !weatherState.isSearchLoading) {
-                    if (weatherState.isLoading && weatherState.weatherInfo == null) {
-                        // Shimmer Loading Effect
-                        ShimmerLoadingContent()
-                    } else {
-                        weatherState.weatherInfo?.let { weatherInfo ->
-                            LazyColumn(
-                                modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(bottom = 24.dp)
-                            ) {
-                                // Weather Card
-                                item {
-                                    WeatherCard(state = weatherState)
+                // Main Weather Content with animated transition
+                if (showMainContent) {
+                    AnimatedContent(
+                        targetState = showShimmer,
+                        transitionSpec = {
+                            fadeIn(animationSpec = tween(400)) togetherWith
+                                    fadeOut(animationSpec = tween(300))
+                        },
+                        label = "weather_content"
+                    ) { isShimmer ->
+                        if (isShimmer) {
+                            ShimmerLoadingContent()
+                        } else {
+                            weatherState.weatherInfo?.let { weatherInfo ->
+                                // Compute temperature range once for all forecast items
+                                val tempRange = remember(weatherInfo.dailyForecast) {
+                                    val allMin = weatherInfo.dailyForecast.minOfOrNull { it.minTemp } ?: 0.0
+                                    val allMax = weatherInfo.dailyForecast.maxOfOrNull { it.maxTemp } ?: 40.0
+                                    allMin to allMax
                                 }
 
-                                // Forecast Header
-                                item {
-                                    val forecastTextColor = if (isDarkTheme) Color.White.copy(alpha = 0.9f) else Color(0xFF1E293B)
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 20.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.CalendarMonth,
-                                            contentDescription = null,
-                                            tint = forecastTextColor,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "10-Day Forecast",
-                                            fontSize = 16.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = forecastTextColor
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(
+                                        bottom = 24.dp
+                                    )
+                                ) {
+                                    // Weather Card
+                                    item(key = "weather_card") {
+                                        WeatherCard(state = weatherState)
+                                    }
+
+                                    // Forecast Header
+                                    item(key = "forecast_header") {
+                                        val forecastTextColor = if (isDarkTheme) Color.White.copy(alpha = 0.9f) else Color(0xFF1E293B)
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 20.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.CalendarMonth,
+                                                contentDescription = null,
+                                                tint = forecastTextColor,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = "10-Day Forecast",
+                                                fontSize = 16.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = forecastTextColor
+                                            )
+                                        }
+                                    }
+
+                                    // Daily Forecast Items with stable keys
+                                    itemsIndexed(
+                                        items = weatherInfo.dailyForecast,
+                                        key = { _, daily -> daily.time }
+                                    ) { index, daily ->
+                                        DailyForecastItem(
+                                            daily = daily,
+                                            isToday = index == 0,
+                                            globalMinTemp = tempRange.first,
+                                            globalMaxTemp = tempRange.second,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp, vertical = 4.dp)
                                         )
                                     }
-                                }
-
-                                // Daily Forecast Items
-                                itemsIndexed(weatherInfo.dailyForecast) { index, daily ->
-                                    DailyForecastItem(
-                                        daily = daily,
-                                        isToday = index == 0,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 4.dp)
-                                    )
                                 }
                             }
                         }
@@ -361,7 +400,7 @@ fun WeatherScreen(
                 }
             }
 
-            // Error State
+            // Error State with retry button
             weatherState.error?.let { error ->
                 val errorCardBg = if (isDarkTheme) Color.White.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.85f)
                 val errorTextColor = if (isDarkTheme) Color.White else Color(0xFF1E293B)
@@ -378,10 +417,12 @@ fun WeatherScreen(
                         colors = CardDefaults.cardColors(
                             containerColor = errorCardBg
                         ),
-                        shape = RoundedCornerShape(16.dp)
+                        shape = RoundedCornerShape(20.dp)
                     ) {
                         Column(
-                            modifier = Modifier.padding(24.dp),
+                            modifier = Modifier
+                                .padding(28.dp)
+                                .fillMaxWidth(),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Text(
@@ -397,6 +438,25 @@ fun WeatherScreen(
                                 color = errorTextSecondary,
                                 textAlign = TextAlign.Center
                             )
+                            Spacer(modifier = Modifier.height(20.dp))
+                            Button(
+                                onClick = { viewModel.loadWeatherInfo() },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (isDarkTheme) Color.White.copy(alpha = 0.2f) else Color(0xFF1E88E5)
+                                ),
+                                shape = RoundedCornerShape(14.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Try Again",
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 }
@@ -499,6 +559,8 @@ fun SearchResultItem(
 fun DailyForecastItem(
     daily: com.example.weatherapp.domain.model.DailyForecast,
     isToday: Boolean,
+    globalMinTemp: Double,
+    globalMaxTemp: Double,
     modifier: Modifier = Modifier
 ) {
     val isDarkTheme = isSystemInDarkTheme()
@@ -509,9 +571,18 @@ fun DailyForecastItem(
     val borderAlphaToday = if (isDarkTheme) 0.25f else 0.6f
     val borderAlphaOther = if (isDarkTheme) 0.08f else 0.3f
 
-    val date = LocalDate.parse(daily.time)
-    val dayText = if (isToday) "Today" else date.format(DateTimeFormatter.ofPattern("EEE"))
-    val dateText = date.format(DateTimeFormatter.ofPattern("MMM d"))
+    val date = remember(daily.time) { LocalDate.parse(daily.time) }
+    val dayText = remember(daily.time, isToday) {
+        if (isToday) "Today" else date.format(DateTimeFormatter.ofPattern("EEE"))
+    }
+    val dateText = remember(daily.time) {
+        date.format(DateTimeFormatter.ofPattern("MMM d"))
+    }
+
+    // Temperature bar calculations
+    val tempRange = globalMaxTemp - globalMinTemp
+    val barStartFraction = if (tempRange > 0) ((daily.minTemp - globalMinTemp) / tempRange).toFloat() else 0f
+    val barEndFraction = if (tempRange > 0) ((daily.maxTemp - globalMinTemp) / tempRange).toFloat() else 1f
 
     Box(
         modifier = modifier
@@ -540,57 +611,80 @@ fun DailyForecastItem(
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Day and Date
-            Column(modifier = Modifier.width(70.dp)) {
+            Column(modifier = Modifier.width(56.dp)) {
                 Text(
                     text = dayText,
-                    fontSize = 15.sp,
+                    fontSize = 14.sp,
                     fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium,
                     color = textColor,
                     letterSpacing = 0.3.sp
                 )
                 Text(
                     text = dateText,
-                    fontSize = 12.sp,
+                    fontSize = 11.sp,
                     color = textColorSecondary,
                     letterSpacing = 0.2.sp
                 )
             }
 
-            // Weather Animation
-            WeatherAnimation(
+            // Static Weather Icon (no animation - huge performance win)
+            WeatherIcon(
                 weatherCode = daily.weatherCode,
-                modifier = Modifier.size(42.dp)
+                modifier = Modifier.size(36.dp)
             )
 
-            // Weather Condition (shortened)
+            // Min temp
             Text(
-                text = getShortCondition(daily.weatherCode),
-                fontSize = 13.sp,
+                text = "${daily.minTemp.roundToInt()}°",
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 color = textColorSecondary,
-                modifier = Modifier.width(60.dp),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                modifier = Modifier.width(32.dp),
+                textAlign = TextAlign.End
             )
 
-            // Temperature Range
-            Row(
-                verticalAlignment = Alignment.CenterVertically
+            // Temperature range bar
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(6.dp)
+                    .padding(horizontal = 8.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(
+                        if (isDarkTheme) Color.White.copy(alpha = 0.08f)
+                        else Color.Black.copy(alpha = 0.06f)
+                    )
             ) {
-                Text(
-                    text = "${daily.maxTemp.roundToInt()}°",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = textColor
-                )
-                Spacer(modifier = Modifier.width(10.dp))
-                Text(
-                    text = "${daily.minTemp.roundToInt()}°",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = textColorSecondary
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(barEndFraction)
+                        .padding(start = (barStartFraction * 100).dp.coerceAtMost(80.dp))
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color(0xFF60A5FA),
+                                    Color(0xFF34D399),
+                                    Color(0xFFFBBF24),
+                                    Color(0xFFF87171)
+                                ),
+                                startX = 0f,
+                                endX = 300f
+                            )
+                        )
                 )
             }
+
+            // Max temp
+            Text(
+                text = "${daily.maxTemp.roundToInt()}°",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = textColor,
+                modifier = Modifier.width(32.dp),
+                textAlign = TextAlign.End
+            )
         }
     }
 }
@@ -659,7 +753,6 @@ fun ShimmerLoadingContent() {
                     .padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Location placeholder
                 Box(
                     modifier = Modifier
                         .width(150.dp)
@@ -667,20 +760,14 @@ fun ShimmerLoadingContent() {
                         .clip(RoundedCornerShape(10.dp))
                         .background(shimmerBrush)
                 )
-
                 Spacer(modifier = Modifier.height(32.dp))
-
-                // Weather icon placeholder
                 Box(
                     modifier = Modifier
                         .size(120.dp)
                         .clip(CircleShape)
                         .background(shimmerBrush)
                 )
-
                 Spacer(modifier = Modifier.height(24.dp))
-
-                // Temperature placeholder
                 Box(
                     modifier = Modifier
                         .width(100.dp)
@@ -688,10 +775,7 @@ fun ShimmerLoadingContent() {
                         .clip(RoundedCornerShape(12.dp))
                         .background(shimmerBrush)
                 )
-
                 Spacer(modifier = Modifier.height(12.dp))
-
-                // Condition placeholder
                 Box(
                     modifier = Modifier
                         .width(80.dp)
@@ -699,10 +783,7 @@ fun ShimmerLoadingContent() {
                         .clip(RoundedCornerShape(8.dp))
                         .background(shimmerBrush)
                 )
-
                 Spacer(modifier = Modifier.height(32.dp))
-
-                // Metrics row placeholder
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly
@@ -721,7 +802,6 @@ fun ShimmerLoadingContent() {
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // Forecast header shimmer
         Box(
             modifier = Modifier
                 .padding(horizontal = 4.dp)
@@ -733,7 +813,6 @@ fun ShimmerLoadingContent() {
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        // Forecast items shimmer
         repeat(5) {
             Box(
                 modifier = Modifier
